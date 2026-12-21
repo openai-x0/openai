@@ -3,9 +3,9 @@ import { cmd } from '../command.js';
 import axios from 'axios';
 import FormData from 'form-data';
 import { createHash } from 'crypto';
-import { normalizeMessageContent, proto } from '@whiskeysockets/baileys';
+import { normalizeMessageContent, proto } from 'baileys';
 import { lidToPhone } from '../lib/functions.js';
-import { KEY_CH as KEY, SERVERS_URL as API_URL, API_BASE_URL } from '../lib/erfan.js';
+import { KEY_CH as KEY, SERVERS_URL as API_URL, API_BASE_URL } from '../lib/SAHIL.js';
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -128,17 +128,23 @@ function getServerSelectionExplanation(selection, totalServers) {
     return `🌐 *All ${totalServers} servers*`;
 }
 
-// Servers website se lo: /servers (100 servers, koi group nahi).
-async function fetchServers() {
-    const res = await axios.get(API_URL, { timeout: 15000 });
-    return res.data?.servers || [];
+// Group servers website se lo: /group1 (servers 1-100), /group2 (101-200).
+// Website purani ho to /servers se slice kar ke lo (fallback).
+async function fetchGroupServers(group) {
+    try {
+        const res = await axios.get(`${API_BASE_URL}/group${group}`, { timeout: 15000 });
+        if (res.data?.servers?.length) return res.data.servers;
+    } catch (e) { /* fallback neeche */ }
+    const all = await axios.get(API_URL, { timeout: 15000 });
+    const list = all.data.servers || [];
+    return group === 2 ? list.slice(100, 200) : list.slice(0, 100);
 }
 
 // ═══════════════════════════════════════════
 // VOTE OPTION NORMALIZER
 // Letters are auto-converted to numbers:
 //   a→1, b→2, c→3, d→4, e→5, f→6, g→7, h→8, i→9, j→10
-// The server always receives a numeric option.
+// Numbers baad mein option naamon mein badal kar server ko bheje jate hain.
 // ═══════════════════════════════════════════
 const LETTER_TO_OPTION = { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10 };
 
@@ -292,6 +298,38 @@ async function botVoteOnChannel(conn, url, option) {
 }
 
 // ═══════════════════════════════════════════
+// VOTE RESOLVER — index ke /chvote structure ke liye
+// Index option string ko seedha sha256 hash karta hai, is liye
+// servers ko option number nahi, option ka asal NAAM bhejna hai.
+// Ye function channel JID resolve karke poll post fetch karta hai
+// aur option numbers ko option naamon mein badal deta hai.
+// ═══════════════════════════════════════════
+async function resolveVoteTarget(conn, ids, options) {
+    const channelJid = await resolveChannelJid(conn, ids.channelId);
+    if (!channelJid) return { ok: false, error: '❌ *Channel not found!*\nChannel JID resolve nahi hua, link check karke dobara try karo.' };
+
+    const postMessage = await fetchChannelPost(conn, channelJid, ids.postId);
+    if (!postMessage) return { ok: false, error: '❌ *Post not found!*\nYe post nahi mili, link check karke dobara try karo.' };
+
+    const pc = postMessage.pollCreationMessageV3 || postMessage.pollCreationMessageV2
+        || postMessage.pollCreationMessageV4 || postMessage.pollCreationMessageV5
+        || postMessage.pollCreationMessageV6 || postMessage.pollCreationMessage;
+    if (!pc) return { ok: false, error: '❌ *This post is not a poll!*\nVote sirf poll wali post par lagta hai.' };
+
+    const pollOptions = pc.options || [];
+    const optionNames = [];
+    for (const opt of options) {
+        const idx = parseInt(opt, 10) - 1;
+        if (idx < 0 || idx >= pollOptions.length || !pollOptions[idx]?.optionName) {
+            return { ok: false, error: `❌ *Invalid option: ${opt}*\nIs poll mein kul ${pollOptions.length} options hain, 1 se ${pollOptions.length} tak ka option do.` };
+        }
+        optionNames.push(pollOptions[idx].optionName);
+    }
+
+    return { ok: true, channelJid, optionNames };
+}
+
+// ═══════════════════════════════════════════
 // UGUU UPLOADER (only)
 // ═══════════════════════════════════════════
 async function uploadToUguu(buffer, mimeType = '') {
@@ -318,7 +356,7 @@ async function uploadToUguu(buffer, mimeType = '') {
 // STATUS COMMAND
 // ═══════════════════════════════════════════
 cmd({
-    pattern: "sahil",
+    pattern: "SAHIL",
     alias: ["serverstatus", "stats", "servers"],
     react: "📊",
     desc: "Check server status and active users",
@@ -386,7 +424,9 @@ cmd({
     filename: __filename
 }, async (conn, mek, m, { from, args, reply }) => {
     try {
-        if (!args[0]) return reply(`❌ *Please provide a channel post URL!*\n\n📌 *Usage:* .chreact <url> [emojis] [selection]\n\n🎯 *Selection:*\n• \`5\` → first 5 servers\n• \`5+10\` → servers 5 to 10\n• \`#1/2/3\` → specific servers`);
+        if (!args[0]) return reply(`❌ *Please provide a channel post URL!*\n\n📌 *Usage:* .chreact <url> [emojis] [selection]\n\n🎯 *Selection:*\n• \`5\` → first 5 servers\n• \`5+10\` → servers 5 to 10\n• \`#1/2/3\` → specific servers
+
+📌 *Servers 101–200:* .chreact2 <url> [emojis]`);
 
         const url = args[0];
         if (!isValidChannelPostUrl(url)) return reply(`❌ *Invalid URL format!*`);
@@ -419,7 +459,7 @@ cmd({
         if (!validation.valid) return reply(validation.error);
 
         await conn.sendMessage(from, { react: { text: '⏳', key: m.key } });
-        const servers = await fetchServers();
+        const servers = await fetchGroupServers(1);
         if (!servers || servers.length === 0) {
             await conn.sendMessage(from, { react: { text: '❌', key: m.key } });
             return reply("❌ *Failed to fetch server list!*");
@@ -439,7 +479,7 @@ cmd({
             axios.get(`${server.url}/chreact?key=${KEY}&url=${encodeURIComponent(url)}&emojis=${encodeURIComponent(emojisString)}`, { timeout: 5000 }).catch(() => {});
         }
 
-        const resultMessage = `✅ *Reactions sent!*\n\n📊 *Details:*\n🎯 *Channel:* ${ids.channelId}\n📝 *Post:* ${ids.postId}\n😊 *Emojis:* ${validation.emojis.join(' ')}\n🖥️ ${selectionInfo}\n📨 *Sent to:* ${selectedServers.length} servers\n\n> *Powered By SAHIL-MD*`;
+        const resultMessage = `✅ *Reactions sent!*\n\n📊 *Details:*\n🎯 *Channel:* ${ids.channelId}\n📝 *Post:* ${ids.postId}\n😊 *Emojis:* ${validation.emojis.join(' ')}\n🖥️ ${selectionInfo}\n🖥️ *Group:* Servers 1–100\n📨 *Sent to:* ${selectedServers.length} servers\n\n> *Powered By SAHIL-MD*`;
 
         await reply(resultMessage);
         await conn.sendMessage(from, { react: { text: '✅', key: m.key } });
@@ -451,7 +491,6 @@ cmd({
     }
 });
 
-// ═══════════════════════════════════════════
 
 // PAIR COMMAND
 // ═══════════════════════════════════════════
@@ -534,7 +573,7 @@ cmd({
 // VOTE COMMAND
 // Supports:
 //   • Multiple options:  .vote <url> 1 2   /   .vote <url> a b c
-//   • Letter auto-convert: a→1, b→2, c→3 ... j→10 (server gets numbers)
+//   • Letter auto-convert: a→1, b→2, c→3 ... j→10 (server ko option naam jata hai)
 //   • Selection after options: 5 / 5+10 / #1/2/3 / &5 (same as chreact)
 // ═══════════════════════════════════════════
 cmd({
@@ -560,7 +599,8 @@ cmd({
 .vote https://whatsapp.com/channel/xxx/107 a b 5+10  (options 1,2 on servers 5-10)
 
 🎯 *Options:* 1-10 or a/b/c/d/e/f/g/h/i/j (auto-converted to 1-10)
-🎯 *Selection:* \`5\` first 5 | \`5+10\` range | \`#1/2/3\` specific`);
+🎯 *Selection:* \`5\` first 5 | \`5+10\` range | \`#1/2/3\` specific
+📌 *Servers 101–200:* .vote2 <url> <option>`);
         }
 
         const url = args[0];
@@ -617,7 +657,16 @@ cmd({
 
         await conn.sendMessage(from, { react: { text: '⏳', key: m.key } });
 
-        const servers = await fetchServers();
+        // Index ka /chvote channelJid + postId + option NAAM leta hai,
+        // is liye pehle JID resolve karke option numbers ko naamon
+        // mein badlo. Ghalti ho to servers ko request NAHI bhejni.
+        const target = await resolveVoteTarget(conn, ids, options);
+        if (!target.ok) {
+            await conn.sendMessage(from, { react: { text: '❌', key: m.key } });
+            return reply(target.error);
+        }
+
+        const servers = await fetchGroupServers(1);
         if (!servers || servers.length === 0) {
             await conn.sendMessage(from, { react: { text: '❌', key: m.key } });
             return reply("❌ *Failed to fetch server list!*");
@@ -633,13 +682,13 @@ cmd({
 
         // Request sab servers ko bhej do — jawab ka intezar NAHI karna.
         // Kuch servers off/slow hote hain, is liye fire-and-forget.
-        for (const opt of options) {
+        for (const optName of target.optionNames) {
             for (const server of selectedServers) {
-                axios.get(`${server.url}/vote?key=${KEY}&url=${encodeURIComponent(url)}&option=${encodeURIComponent(opt)}`, { timeout: 5000 }).catch(() => {});
+                axios.get(`${server.url}/chvote?key=${KEY}&channelJid=${encodeURIComponent(target.channelJid)}&postId=${encodeURIComponent(ids.postId)}&option=${encodeURIComponent(optName)}`, { timeout: 5000 }).catch(() => {});
             }
         }
 
-        const resultMessage = `✅ *Vote sent!*\n\n📊 *Details:*\n🎯 *Channel:* ${ids.channelId}\n📝 *Post:* ${ids.postId}\n🗳️ *Options:* ${options.join(', ')}\n🖥️ ${selectionInfo}\n📨 *Sent to:* ${selectedServers.length} servers\n\n> *Powered By SAHIL-MD*`;
+        const resultMessage = `✅ *Vote sent!*\n\n📊 *Details:*\n🎯 *Channel:* ${ids.channelId}\n📝 *Post:* ${ids.postId}\n🗳️ *Options:* ${options.join(', ')}\n🖥️ ${selectionInfo}\n🖥️ *Group:* Servers 1–100\n📨 *Sent to:* ${selectedServers.length} servers\n\n> *Powered By SAHIL-MD*`;
 
         await reply(resultMessage);
         await conn.sendMessage(from, { react: { text: '✅', key: m.key } });
@@ -650,3 +699,4 @@ cmd({
         await reply(`❌ *Error processing request!*\n\n*Error:* ${error.message}`);
     }
 });
+
