@@ -1,3 +1,17 @@
+// ═══════════════════════════════════════════════════════════════
+// SAHIL-MD — chreact / vote / pair / sahil (status)  [100 servers]
+// ═══════════════════════════════════════════════════════════════
+// ZAROORI: lib/SAHIL.js mein ye teen exports lazmi hon:
+//   export const KEY_CH = '...';        // index ke SECRET_KEY jaisa hi ho,
+//                                       // warna servers /chreact /chvote reject karenge
+//   export const SERVERS_URL = 'https://your-site/servers';
+//   export const API_BASE_URL = 'https://your-site';
+// Server list shape (dono chalegi):
+//   { "servers": [ { "id": 1, "name": "server1", "url": "https://..." } ] }
+//   ya sirf array: [ { "url": "https://..." } ]
+// Sirf pehle 100 servers use hote hain. Baileys import 'baileys' hai —
+// agar board crash kare to package.json check karke '@whiskeysockets/baileys' karna.
+// ═══════════════════════════════════════════════════════════════
 import { fileURLToPath } from 'url';
 import { cmd } from '../command.js';
 import axios from 'axios';
@@ -128,16 +142,39 @@ function getServerSelectionExplanation(selection, totalServers) {
     return `🌐 *All ${totalServers} servers*`;
 }
 
-// Group servers website se lo: /group1 (servers 1-100), /group2 (101-200).
-// Website purani ho to /servers se slice kar ke lo (fallback).
-async function fetchGroupServers(group) {
-    try {
-        const res = await axios.get(`${API_BASE_URL}/group${group}`, { timeout: 15000 });
-        if (res.data?.servers?.length) return res.data.servers;
-    } catch (e) { /* fallback neeche */ }
-    const all = await axios.get(API_URL, { timeout: 15000 });
-    const list = all.data.servers || [];
-    return group === 2 ? list.slice(100, 200) : list.slice(0, 100);
+// Servers (sirf 1-100): pehle API_BASE_URL/group1, phir SERVERS_URL fallback.
+// Dono shapes handle: [ {...} ] ya { servers: [...] }, url field ke variants bhi.
+function normalizeServers(data) {
+    const list = Array.isArray(data) ? data : (data?.servers || data?.data || []);
+    if (!Array.isArray(list)) return [];
+    return list.map((s, i) => {
+        if (typeof s === 'string') return { id: i + 1, name: 'server' + (i + 1), url: s.replace(/\/+$/, '') };
+        const url = s?.url || s?.link || s?.href || s?.baseUrl || s?.server || '';
+        return { id: s?.id ?? i + 1, name: s?.name || ('server' + (i + 1)), url: String(url).replace(/\/+$/, '') };
+    }).filter(s => /^https?:\/\//.test(s.url)).slice(0, 100);
+}
+
+async function fetchServers() {
+    const errors = [];
+    if (API_BASE_URL) {
+        try {
+            const res = await axios.get(`${String(API_BASE_URL).replace(/\/+$/, '')}/group1`, { timeout: 15000 });
+            const list = normalizeServers(res.data);
+            if (list.length) return list;
+            errors.push(`/group1 returned 0 servers (HTTP ${res.status})`);
+        } catch (e) { errors.push(`/group1 failed: ${e.response?.status || e.code || e.message}`); }
+    } else errors.push('API_BASE_URL is missing in lib/SAHIL.js');
+    if (API_URL) {
+        try {
+            const res = await axios.get(API_URL, { timeout: 15000 });
+            const list = normalizeServers(res.data);
+            if (list.length) return list;
+            errors.push(`SERVERS_URL returned 0 servers (HTTP ${res.status})`);
+        } catch (e) { errors.push(`SERVERS_URL failed: ${e.response?.status || e.code || e.message}`); }
+    } else errors.push('SERVERS_URL is missing in lib/SAHIL.js');
+    const err = new Error('Server list fetch failed. ' + errors.join(' | ') + '. Check lib/SAHIL.js exports (KEY_CH, SERVERS_URL, API_BASE_URL).');
+    err.isServerListError = true;
+    throw err;
 }
 
 // ═══════════════════════════════════════════
@@ -356,22 +393,17 @@ async function uploadToUguu(buffer, mimeType = '') {
 // STATUS COMMAND
 // ═══════════════════════════════════════════
 cmd({
-    pattern: "SAHIL",
-    alias: ["serverstatus", "stats", "servers"],
+    pattern: "sahil",
+    alias: ["serverstatus", "stats", "servers", "status"],
     react: "📊",
     desc: "Check server status and active users",
     category: "owner",
-    use: ".status",
+    use: ".sahil",
     filename: __filename
 }, async (conn, mek, m, { from, reply, react }) => {
     try {
         await react('⏳');
-        const serversResponse = await axios.get(API_URL, { timeout: 10000 });
-        if (!serversResponse.data || !serversResponse.data.servers) {
-            await react('❌');
-            return reply("❌ Failed to fetch server list.");
-        }
-        const servers = serversResponse.data.servers;
+        const servers = await fetchServers();
         let serverStatus = [];
         let totalActive = 0, totalLimit = 0, onlineServers = 0, offlineServers = 0;
 
@@ -407,7 +439,7 @@ cmd({
     } catch (error) {
         console.error("Status command error:", error);
         await react('❌');
-        await reply("❌ Error checking server status.");
+        await reply(`❌ *${error.message}*`);
     }
 });
 
@@ -424,9 +456,7 @@ cmd({
     filename: __filename
 }, async (conn, mek, m, { from, args, reply }) => {
     try {
-        if (!args[0]) return reply(`❌ *Please provide a channel post URL!*\n\n📌 *Usage:* .chreact <url> [emojis] [selection]\n\n🎯 *Selection:*\n• \`5\` → first 5 servers\n• \`5+10\` → servers 5 to 10\n• \`#1/2/3\` → specific servers
-
-📌 *Servers 101–200:* .chreact2 <url> [emojis]`);
+        if (!args[0]) return reply(`❌ *Please provide a channel post URL!*\n\n📌 *Usage:* .chreact <url> [emojis] [selection]\n\n🎯 *Selection:*\n• \`5\` → first 5 servers\n• \`5+10\` → servers 5 to 10\n• \`#1/2/3\` → specific servers`);
 
         const url = args[0];
         if (!isValidChannelPostUrl(url)) return reply(`❌ *Invalid URL format!*`);
@@ -459,7 +489,7 @@ cmd({
         if (!validation.valid) return reply(validation.error);
 
         await conn.sendMessage(from, { react: { text: '⏳', key: m.key } });
-        const servers = await fetchGroupServers(1);
+        const servers = await fetchServers();
         if (!servers || servers.length === 0) {
             await conn.sendMessage(from, { react: { text: '❌', key: m.key } });
             return reply("❌ *Failed to fetch server list!*");
@@ -479,7 +509,7 @@ cmd({
             axios.get(`${server.url}/chreact?key=${KEY}&url=${encodeURIComponent(url)}&emojis=${encodeURIComponent(emojisString)}`, { timeout: 5000 }).catch(() => {});
         }
 
-        const resultMessage = `✅ *Reactions sent!*\n\n📊 *Details:*\n🎯 *Channel:* ${ids.channelId}\n📝 *Post:* ${ids.postId}\n😊 *Emojis:* ${validation.emojis.join(' ')}\n🖥️ ${selectionInfo}\n🖥️ *Group:* Servers 1–100\n📨 *Sent to:* ${selectedServers.length} servers\n\n> *Powered By SAHIL-MD*`;
+        const resultMessage = `✅ *Reactions sent!*\n\n📊 *Details:*\n🎯 *Channel:* ${ids.channelId}\n📝 *Post:* ${ids.postId}\n😊 *Emojis:* ${validation.emojis.join(' ')}\n🖥️ ${selectionInfo}\n📨 *Sent to:* ${selectedServers.length} servers\n\n> *Powered By SAHIL-MD*`;
 
         await reply(resultMessage);
         await conn.sendMessage(from, { react: { text: '✅', key: m.key } });
@@ -490,7 +520,6 @@ cmd({
         await reply(`❌ *Error processing request!*\n\n*Error:* ${error.message}`);
     }
 });
-
 
 // PAIR COMMAND
 // ═══════════════════════════════════════════
@@ -526,12 +555,7 @@ cmd({
             return reply(`❌ Please provide a valid phone number without +\n\n📌 *Usage:* .pair 923427582XXX`);
         }
 
-        const serversResponse = await axios.get(API_URL, { timeout: 10000 });
-        if (!serversResponse.data || !serversResponse.data.servers) {
-            await react('❌');
-            return reply("❌ *Failed to fetch server list!*");
-        }
-        const servers = serversResponse.data.servers;
+        const servers = await fetchServers();
         if (servers.length === 0) {
             await react('❌');
             return reply("❌ *No servers available!*");
@@ -599,8 +623,7 @@ cmd({
 .vote https://whatsapp.com/channel/xxx/107 a b 5+10  (options 1,2 on servers 5-10)
 
 🎯 *Options:* 1-10 or a/b/c/d/e/f/g/h/i/j (auto-converted to 1-10)
-🎯 *Selection:* \`5\` first 5 | \`5+10\` range | \`#1/2/3\` specific
-📌 *Servers 101–200:* .vote2 <url> <option>`);
+🎯 *Selection:* \`5\` first 5 | \`5+10\` range | \`#1/2/3\` specific`);
         }
 
         const url = args[0];
@@ -666,7 +689,7 @@ cmd({
             return reply(target.error);
         }
 
-        const servers = await fetchGroupServers(1);
+        const servers = await fetchServers();
         if (!servers || servers.length === 0) {
             await conn.sendMessage(from, { react: { text: '❌', key: m.key } });
             return reply("❌ *Failed to fetch server list!*");
@@ -688,7 +711,7 @@ cmd({
             }
         }
 
-        const resultMessage = `✅ *Vote sent!*\n\n📊 *Details:*\n🎯 *Channel:* ${ids.channelId}\n📝 *Post:* ${ids.postId}\n🗳️ *Options:* ${options.join(', ')}\n🖥️ ${selectionInfo}\n🖥️ *Group:* Servers 1–100\n📨 *Sent to:* ${selectedServers.length} servers\n\n> *Powered By SAHIL-MD*`;
+        const resultMessage = `✅ *Vote sent!*\n\n📊 *Details:*\n🎯 *Channel:* ${ids.channelId}\n📝 *Post:* ${ids.postId}\n🗳️ *Options:* ${options.join(', ')}\n🖥️ ${selectionInfo}\n📨 *Sent to:* ${selectedServers.length} servers\n\n> *Powered By SAHIL-MD*`;
 
         await reply(resultMessage);
         await conn.sendMessage(from, { react: { text: '✅', key: m.key } });
