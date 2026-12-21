@@ -19,7 +19,7 @@ import FormData from 'form-data';
 import { createHash } from 'crypto';
 import { normalizeMessageContent, proto } from 'baileys';
 import { lidToPhone } from '../lib/functions.js';
-import { KEY_CH as KEY, SERVERS_URL as API_URL, API_BASE_URL } from '../lib/SAHIL.js';
+import { KEY_CH as KEY, SERVERS_URL as API_URL, API_BASE_URL } from '../lib/erfan.js';
 
 
 const __filename = fileURLToPath(import.meta.url);
