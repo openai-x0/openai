@@ -1,12 +1,65 @@
-// 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩 — No-Prefix "Sahil" AI Chat & Command Router
+// 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩
 import { fileURLToPath } from 'url';
+import path from 'path';
 import axios from 'axios';
 import { cmd, commands } from '../command.js';
 import config from '../config.js';
 
 const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
-// Matches "Sahil" / "ساحل" at the start without false-matching words like "Sahilbhai"
+// ==================== .BOT COMMAND ====================
+cmd({
+    pattern: "bot",
+    alias: ["start", "hi", "hello"],
+    desc: "Check if bot is active",
+    react: "✅",
+    category: "main",
+    filename: __filename,
+},
+async (conn, mek, m, { from, reply }) => {
+    try {
+        const message = `╭━━━━━━━━━━━━━━━╮
+│   ✅ *ʙᴏᴛ ɪꜱ ᴀᴄᴛɪᴠᴇ*
+╰━━━━━━━━━━━━━━━╯
+
+ʜᴇʟʟᴏ! 👋 ɪ ᴀᴍ ᴀ ꜰᴀꜱᴛ & ᴘᴏᴡᴇʀꜰᴜʟ
+ᴡʜᴀᴛꜱᴀᴘᴘ ʙᴏᴛ ᴡɪᴛʜ ᴀᴍᴀᴢɪɴɢ ꜰᴇᴀᴛᴜʀᴇꜱ 🚀
+
+╭─❏ *ᴄᴏᴍᴍᴀɴᴅꜱ* ❏
+│
+│ ◈ ᴛʏᴘᴇ *.ᴍᴇɴᴜ* ➜ ᴀʟʟ ᴄᴏᴍᴍᴀɴᴅꜱ
+│ ◈ ᴛʏᴘᴇ *.ᴘɪɴɢ* ➜ ᴄʜᴇᴄᴋ ꜱᴘᴇᴇᴅ
+│ ◈ ᴛʏᴘᴇ *.ᴜᴘᴅᴀᴛᴇ* ➜ ʟᴀᴛᴇꜱᴛ ᴠᴇʀꜱɪᴏɴ
+│ ◈ ᴛʏᴘᴇ *Sahil ...* ➜ ᴀɪ & ᴄᴏᴍᴍᴀɴᴅꜱ
+│
+╰─────────────────
+
+*ᴛʏᴘᴇ .ᴍᴇɴᴜ ᴛᴏ ꜱᴛᴀʀᴛ* 🎉
+> *© ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*`;
+
+        await conn.sendMessage(from, {
+            text: message,
+            contextInfo: {
+                forwardingScore: 999,
+                isForwarded: true,
+                forwardedNewsletterMessageInfo: {
+                    newsletterJid: '120363429608867836@newsletter',
+                    newsletterName: 'ᴍɪɴɪ ʙᴏᴛ',
+                    serverMessageId: 143
+                }
+            }
+        }, { quoted: mek });
+
+    } catch (error) {
+        console.error("Error:", error);
+        reply("❌ ᴇʀʀᴏʀ!");
+    }
+});
+
+// ==================== SAHIL NO-PREFIX AI & COMMAND ROUTER ====================
+
+// Matches "Sahil" / "ساحل" at message start without false-matching words like "Sahilbhai"
 const SAHIL_WAKE_REGEX = /^(?:sahil\b|ساحل(?=$|[\s،,:-]))[\s،,:-]*([\s\S]*)$/i;
 
 const CORE_NATURAL_COMMANDS = new Set([
@@ -22,12 +75,13 @@ const CORE_NATURAL_COMMANDS = new Set([
     'calculate', 'timenow', 'date', 'sgithub', 'githubstalk',
 ]);
 
-// Commands that require exact command invocation rather than natural-language AI routing
+// Commands kept off natural-language AI routing (still work via direct "Sahil <cmd>")
 const EXCLUDED_AI_COMMANDS = new Set([
     'sahilai', 'sahilmode', 'eval', 'restart', 'update', 'ban', 'unban',
-    'block', 'unblock', 'sudo', 'delsudo', 'leave', 'ik', 'msg', 'prefix', 'mode'
+    'block', 'unblock', 'sudo', 'delsudo', 'leave', 'ik', 'msg', 'prefix', 'mode',
 ]);
 
+// Greeting aliases should answer conversationally as AI when people say "Sahil hi" / "Sahil hello"
 const GREETING_ALIASES = new Set(['hi', 'hello', 'start', 'salam']);
 
 const MAX_HISTORY_CHATS = 50;
@@ -38,7 +92,6 @@ const chatHistory = new Map();
 const botSentIds = new Set();
 const processingIds = new Set();
 
-// Runtime fallback if updateUserConfig is unavailable or doesn't persist custom keys
 let runtimeSahilMode = null;
 
 function rememberSentId(id) {
@@ -89,7 +142,7 @@ function getCommandList() {
     return list;
 }
 
-export function parseSahilWakeWord(text, prefix = '.') {
+function parseSahilWakeWord(text, prefix = '.') {
     if (!text || typeof text !== 'string') return null;
     const trimmed = text.trim();
     if (!trimmed) return null;
@@ -100,7 +153,7 @@ export function parseSahilWakeWord(text, prefix = '.') {
     return { query: (match[1] || '').trim() };
 }
 
-export function findDirectCommand(query, runnable, prefix = '.') {
+function findDirectCommand(query, runnable, prefix = '.') {
     const trimmed = (query || '').trim();
     if (!trimmed) return null;
 
@@ -114,20 +167,18 @@ export function findDirectCommand(query, runnable, prefix = '.') {
         token = token.slice(prefix.length);
     }
 
-    // Check exact pattern first
     for (const entry of runnable) {
         if (entry.lowerPattern === token) {
-            // Single-letter pattern only fires alone to avoid colliding with Roman Urdu words ("a", "m")
+            // Single-letter pattern only fires alone so Roman Urdu words ("m", "a") go to AI
             if (token.length === 1 && restArgs) continue;
             return { entry, argsText: restArgs };
         }
     }
 
-    // Check aliases next (skip 1-letter aliases & greeting aliases when followed by a sentence)
     for (const entry of runnable) {
         if (entry.lowerAliases.includes(token)) {
             if (token.length === 1 && restArgs) continue;
-            if (GREETING_ALIASES.has(token) && restArgs) continue;
+            if (GREETING_ALIASES.has(token)) continue;
             return { entry, argsText: restArgs };
         }
     }
@@ -135,7 +186,7 @@ export function findDirectCommand(query, runnable, prefix = '.') {
     return null;
 }
 
-export function buildCommandCatalog(runnable, query) {
+function buildCommandCatalog(runnable, query) {
     const queryWords = new Set(
         (query || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3)
     );
@@ -198,7 +249,7 @@ function appendChatHistory(chatId, userText, assistantText) {
     chatHistory.set(chatId, turns);
 }
 
-export function parseAiJson(rawText) {
+function parseAiJson(rawText) {
     if (!rawText || typeof rawText !== 'string') return null;
     const stripped = rawText
         .replace(/^```(?:json)?\s*/i, '')
@@ -213,7 +264,7 @@ export function parseAiJson(rawText) {
             const parsed = JSON.parse(candidate);
             if (parsed && typeof parsed === 'object') return parsed;
         } catch {
-            // Try next candidate or fall back to plain reply
+            // Try next candidate or fall back to plain text reply
         }
     }
 
@@ -225,7 +276,6 @@ async function callFreeAiApi(systemPrompt, history, userPrompt) {
         ? '\nRecent chat:\n' + history.map((h) => `${h.role === 'user' ? 'User' : 'Sahil'}: ${h.content}`).join('\n')
         : '';
     const combinedPrompt = `${systemPrompt}${historyBlock}\n\nCurrent user message: ${userPrompt}`;
-
     const headers = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13)' };
 
     // 1. Primary: Nexray Gemini (free, no API key required)
@@ -243,7 +293,7 @@ async function callFreeAiApi(systemPrompt, history, userPrompt) {
         console.warn('[SAHIL-AI] Nexray Gemini fallback:', err.message);
     }
 
-    // 2. Secondary: Pollinations OpenAI-compatible endpoint (free, no API key)
+    // 2. Secondary: Pollinations OpenAI-compatible POST (free, no API key)
     try {
         const messages = [
             { role: 'system', content: systemPrompt },
@@ -305,7 +355,7 @@ async function executeBotCommand(conn, mek, m, ctx, entry, argsText, effectivePr
     await entry.handler(conn, mek, m, patchedCtx);
 }
 
-// ---------- OWNER TOGGLE COMMAND (.sahilai on/off/group/all) ----------
+// ---------- OWNER TOGGLE COMMAND (.sahilai on/off/group) ----------
 cmd({
     pattern: 'sahilai',
     alias: ['sahilmode'],
@@ -355,14 +405,13 @@ cmd({
 
 // ---------- NO-PREFIX "SAHIL" BODY LISTENER ----------
 cmd({
-    on: 'body',
-    dontAddCommandList: true,
-    filename: __filename,
+    'on': 'body',
 }, async (conn, mek, m, ctx) => {
     const {
         from,
         body,
         isCmd,
+        command,
         isGroup,
         isCreator,
         isOwner,
@@ -381,9 +430,6 @@ cmd({
     if (effectiveMode === 'off') return;
     if (effectiveMode === 'group' && !isGroup) return;
 
-    const botMode = String(userConfig?.MODE || config?.MODE || 'public').toLowerCase();
-    if (botMode === 'private' && !isCreator && !isOwner) return;
-
     const effectivePrefix = prefix || userConfig?.PREFIX || config?.PREFIX || '.';
     const rawText = (
         body ||
@@ -395,7 +441,13 @@ cmd({
         ''
     ).trim();
 
-    if (isCmd) return;
+    if (!rawText) return;
+
+    const runnable = getCommandList();
+    // Skip if this message already matched a real prefixed command (e.g. .ping, .sahil, .sahilai)
+    if (isCmd && command && runnable.some((r) => r.lowerPattern === String(command).toLowerCase())) {
+        return;
+    }
 
     const wake = parseSahilWakeWord(rawText, effectivePrefix);
     if (!wake) return;
@@ -417,8 +469,6 @@ cmd({
             await sendTrackedReply(`Ji ${pushname || 'dost'}? Boliye, kya madad karun?`);
             return;
         }
-
-        const runnable = getCommandList();
 
         // 1. Direct command execution (e.g. "Sahil menu", "Sahil sticker", "Sahil weather Lahore")
         const directMatch = findDirectCommand(wake.query, runnable, effectivePrefix);
