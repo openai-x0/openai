@@ -6,9 +6,7 @@ import config from '../config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 
-// Gemini key: config.js / env mein ho to wahi use hogi
-const GEMINI_KEY = config?.GEMINI_API_KEY || process.env.GEMINI_API_KEY || 'AQ.Ab8RN6KFmG2eHnynSzhfggJ1-kwWtnaQx0uPwKFEnZumNAYNwQ';
-const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+const GEMINI_API = 'https://api-gohan-v1.onrender.com/ai/gemini';
 
 console.log('[SAHIL] bot plugin loaded');
 
@@ -35,7 +33,7 @@ async (conn, mek, m, { from, reply }) => {
 │ ◈ ᴛʏᴘᴇ *.ᴍᴇɴᴜ* ➜ ᴀʟʟ ᴄᴏᴍᴍᴀɴᴅꜱ
 │ ◈ ᴛʏᴘᴇ *.ᴘɪɴɢ* ➜ ᴄʜᴇᴄᴋ ꜱᴘᴇᴇᴅ
 │ ◈ ᴛʏᴘᴇ *.ᴜᴘᴅᴀᴛᴇ* ➜ ʟᴀᴛᴇꜱᴛ ᴠᴇʀꜱɪᴏɴ
-│ ◈ ᴛʏᴘᴇ *Sahil ...* ➜ ᴀɪ & ᴄᴏᴍᴍᴀɴᴅꜱ
+│ ◈ ᴛʏᴘᴇ *sᴀʜɪʟ ...* ➜ ᴀɪ & ᴄᴏᴍᴍᴀɴᴅꜱ
 │
 ╰─────────────────
 
@@ -110,27 +108,12 @@ async function runCommand(conn, mek, m, ctx, entry, argsText) {
 }
 
 async function askGemini(systemPrompt, history, userText) {
-    for (const model of GEMINI_MODELS) {
-        try {
-            const res = await axios.post(
-                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-                {
-                    systemInstruction: { parts: [{ text: systemPrompt }] },
-                    contents: [...history, { role: 'user', parts: [{ text: userText }] }],
-                },
-                { headers: { 'x-goog-api-key': GEMINI_KEY }, timeout: 25000 }
-            );
-            const text = (res.data?.candidates?.[0]?.content?.parts || [])
-                .filter((p) => !p.thought)
-                .map((p) => p.text || '')
-                .join('')
-                .trim();
-            if (text) return text;
-        } catch (err) {
-            console.warn(`[SAHIL-AI] ${model} failed:`, err.response?.data?.error?.message || err.message);
-        }
-    }
-    throw new Error('Gemini failed');
+    const chat = history.map((h) => `${h.role === 'user' ? 'User' : 'Sahil'}: ${h.parts[0].text.slice(0, 250)}`).join('\n');
+    const text = `${systemPrompt}\n${chat}\nUser: ${userText}`;
+    const res = await axios.get(GEMINI_API, { params: { text }, timeout: 60000 });
+    const answer = res.data?.result?.text;
+    if (res.data?.status && typeof answer === 'string' && answer.trim()) return answer.trim();
+    throw new Error('Gemini API failed');
 }
 
 // ---------- .sahilai on/off/group ----------
@@ -181,7 +164,7 @@ cmd({ on: 'body' }, async (conn, mek, m, ctx) => {
         const allowed = list.filter((c) => !EXCLUDED_AI_COMMANDS.has(c.name));
         const system = `You are Sahil, a friendly WhatsApp assistant. Reply in the user's language, short.
 Commands:
-${allowed.slice(0, 80).map((c) => `${c.name}: ${c.desc}`).join('\n')}
+${allowed.map((c) => c.name).join(', ')}
 If the user clearly wants one of these commands, reply ONLY: CMD|name|arguments
 Otherwise reply normally.`;
 
@@ -201,6 +184,5 @@ Otherwise reply normally.`;
         await send(answer);
     } catch (err) {
         console.error('[SAHIL-AI]', err.message);
-        await send('Abhi AI busy hai, thodi der baad try karein.');
     }
 });
