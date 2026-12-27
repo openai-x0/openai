@@ -6,7 +6,7 @@ import config from '../config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 
-const GEMINI_API = 'https://api-gohan-v1.onrender.com/ai/gemini';
+const GEMINI_API = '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';
 
 console.log('[SAHIL] bot plugin loaded');
 
