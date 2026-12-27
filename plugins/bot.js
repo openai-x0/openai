@@ -33,7 +33,7 @@ async (conn, mek, m, { from, reply }) => {
 │ ◈ ᴛʏᴘᴇ *.ᴍᴇɴᴜ* ➜ ᴀʟʟ ᴄᴏᴍᴍᴀɴᴅꜱ
 │ ◈ ᴛʏᴘᴇ *.ᴘɪɴɢ* ➜ ᴄʜᴇᴄᴋ ꜱᴘᴇᴇᴅ
 │ ◈ ᴛʏᴘᴇ *.ᴜᴘᴅᴀᴛᴇ* ➜ ʟᴀᴛᴇꜱᴛ ᴠᴇʀꜱɪᴏɴ
-│ ◈ ᴛʏᴘᴇ  *sᴀʜɪʟ...* ➜ ᴀɪ & ᴄᴏᴍᴍᴀɴᴅꜱ
+│ ◈ ᴛʏᴘᴇ  *sᴀʜɪʟ ...* ➜ ᴀɪ & ᴄᴏᴍᴍᴀɴᴅꜱ
 │
 ╰─────────────────
 
@@ -110,12 +110,30 @@ async function runCommand(conn, mek, m, ctx, entry, argsText) {
 }
 
 async function askGemini(systemPrompt, history, userText) {
-    const chat = history.map((h) => `${h.role === 'user' ? 'User' : 'Sahil'}: ${h.parts[0].text.slice(0, 250)}`).join('\n');
-    const text = `${systemPrompt}\n${chat}\nUser: ${userText}`;
-    const res = await axios.get(GEMINI_API, { params: { text }, timeout: 60000 });
-    const answer = res.data?.result?.text;
-    if (res.data?.status && typeof answer === 'string' && answer.trim()) return answer.trim();
-    throw new Error('Gemini API failed');
+    const chat = history.map((h) => `${h.role === 'user' ? 'User' : 'Sahil'}: ${h.parts[0].text.slice(0, 150)}`).join('\n');
+    // Pehle poora prompt, fail ho to chhota prompt
+    const prompts = [
+        `${systemPrompt}\n${chat}\nUser: ${userText}`,
+        `You are Sahil, reply short in user's language: ${userText}`,
+    ];
+    for (const text of prompts) {
+        try {
+            const res = await axios.get(GEMINI_API, { params: { text }, timeout: 60000 });
+            const answer = res.data?.result?.text;
+            if (typeof answer === 'string' && answer.trim()) return answer.trim();
+            console.warn('[SAHIL-AI] API empty reply:', JSON.stringify(res.data).slice(0, 200));
+        } catch (err) {
+            console.warn('[SAHIL-AI] API error:', err.response?.status || '', err.message);
+        }
+    }
+    // Backup free API
+    const res = await axios.post('https://text.pollinations.ai/openai', {
+        model: 'openai',
+        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userText }],
+    }, { timeout: 30000 });
+    const answer = res.data?.choices?.[0]?.message?.content;
+    if (answer) return answer.trim();
+    throw new Error('All AI APIs failed');
 }
 
 // ---------- .sahilai on/off/group ----------
