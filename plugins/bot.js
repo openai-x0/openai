@@ -68,6 +68,8 @@ const EXCLUDED_AI_COMMANDS = new Set([
 const GREETINGS = new Set(['hi', 'hello', 'start', 'salam']);
 const chatHistory = new Map();
 let runtimeMode = null;
+const handledIds = new Set();
+const CORE = ['menu', 'alive', 'ping', 'owner', 'uptime', 'sticker', 'tts', 'tiktok', 'instagram', 'weather', 'img', 'tagall', 'kick', 'mute', 'unmute', 'joke', 'remini', 'blur'];
 
 function getMode(userConfig) {
     const val = String(runtimeMode || userConfig?.SAHIL_AI || config?.SAHIL_AI || 'all').toLowerCase();
@@ -146,7 +148,12 @@ cmd({ on: 'body' }, async (conn, mek, m, ctx) => {
 
     const rawText = (body || m?.text || mek?.message?.conversation || mek?.message?.extendedTextMessage?.text || '').trim();
     const match = rawText.match(SAHIL_WAKE_REGEX);
-    if (!match) return;
+    if (!match || ctx.isCmd) return;
+
+    const id = mek?.key?.id;
+    if (handledIds.has(id)) return;
+    handledIds.add(id);
+    if (handledIds.size > 200) handledIds.delete(handledIds.values().next().value);
 
     const query = match[1].trim();
     const send = (text) => conn.sendMessage(from, { text }, { quoted: mek });
@@ -164,14 +171,16 @@ cmd({ on: 'body' }, async (conn, mek, m, ctx) => {
         const allowed = list.filter((c) => !EXCLUDED_AI_COMMANDS.has(c.name));
         const system = `You are Sahil, a friendly WhatsApp assistant. Reply in the user's language, short.
 Commands:
-${allowed.map((c) => c.name).join(', ')}
+${allowed
+    .filter((c) => CORE.includes(c.name) || query.toLowerCase().split(/\s+/).some((w) => w.length > 2 && c.name.includes(w)))
+    .slice(0, 60).map((c) => c.name).join(', ')}
 If the user clearly wants one of these commands, reply ONLY: CMD|name|arguments
 Otherwise reply normally.`;
 
         const history = chatHistory.get(from) || [];
         const answer = await askGemini(system, history, query);
 
-        const call = answer.match(/^CMD\|([^|\n]+)\|?(.*)$/);
+        const call = answer.match(/CMD\|([^|\n]+)\|?(.*)/);
         if (call) {
             const entry = allowed.find((c) => c.name === call[1].trim().toLowerCase());
             if (entry) return await runCommand(conn, mek, m, ctx, entry, call[2]);
