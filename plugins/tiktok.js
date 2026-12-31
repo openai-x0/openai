@@ -1,95 +1,73 @@
-tiktok.js
-
 // 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩
 import { fileURLToPath } from 'url';
-import path from 'path';
 import { cmd } from '../command.js';
+import config from '../config.js';
 import axios from 'axios';
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const API = 'https://erfan-api.onrender.com/api/tiktok';
+const KEY = process.env.TIKTOK_API_KEY || config?.TIKTOK_API_KEY || 'sahilxyt';
+const FOOT = '⚡ *𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*';
 
-cmd({
-    pattern: "tiktok",
-    desc: "Download TikTok videos.",
-    category: "download",
-    react: "🎵",
-    filename: __filename
-},
-async (conn, mek, m, { q, reply }) => {
-    try {
+async function fetchTikTok(q) {
+    const { data } = await axios.get(API, { params: { q, key: KEY }, timeout: 60000 });
+    if (!data?.ok) throw new Error(data?.message || data?.error || 'API failed');
+    return data;
+}
 
-        if (!q) {
-            return reply(
-                "🎵 *TIKTOK DOWNLOADER*\n\n" +
-                "📌 *Usage:* `.tiktok <TikTok URL>`\n\n" +
-                "Example:\n" +
-                "`.tiktok https://www.tiktok.com/@user/video/123456789`\n\n" +
-                "⚡ *𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*"
-            );
-        }
+async function getFile(url) {
+    const res = await axios.get(url, {
+        responseType: 'arraybuffer',
+        timeout: 90000,
+        maxContentLength: 60 * 1024 * 1024,
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+    });
+    return Buffer.from(res.data);
+}
 
-        if (!q.includes("tiktok.com")) {
-            return reply("❌ *Please send a valid TikTok URL.*");
-        }
+function getInput(mek, q) {
+    const quoted = mek.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    return q || quoted?.conversation || quoted?.extendedTextMessage?.text || '';
+}
 
-        await reply("⏳ *Downloading TikTok video...*");
+const findLink = (text) => text.match(/https?:\/\/(?:[\w-]+\.)?tiktok\.com\/\S+/i)?.[0];
 
-        const response = await axios.post(
-            "https://www.tikwm.com/api/",
-            new URLSearchParams({
-                url: q.trim(),
-                hd: "1"
-            }),
-            {
-                headers: {
-                    "User-Agent": "Mozilla/5.0",
-                    "Content-Type": "application/x-www-form-urlencoded"
-                },
-                timeout: 30000
-            }
-        );
-
-        const data = response.data;
-
-        if (!data || data.code !== 0 || !data.data?.play) {
-            return reply(
-                "❌ *Video download failed.*\n\n" +
-                "Try another public TikTok video."
-            );
-        }
-
-        const videoUrl = data.data.play;
-
-        const video = await axios.get(videoUrl, {
-            responseType: "arraybuffer",
-            timeout: 60000,
-            headers: {
-                "User-Agent": "Mozilla/5.0"
+function add(pattern, alias, desc, handler) {
+    cmd({ pattern, alias, desc, category: 'download', react: '🎵', filename: __filename },
+        async (conn, mek, m, ctx) => {
+            try {
+                await handler(conn, mek, ctx);
+            } catch (err) {
+                console.error('[TIKTOK]', err.message);
+                ctx.reply('❌ *TikTok download fail.* Thodi der baad try karein.');
             }
         });
+}
 
-        await conn.sendMessage(
-            mek.key.remoteJid,
-            {
-                video: Buffer.from(video.data),
-                mimetype: "video/mp4",
-                caption:
-                    "🎵 *TikTok Downloaded Successfully!*\n\n" +
-                    "👤 *Author:* " +
-                    (data.data.author?.unique_id || "Unknown") +
-                    "\n\n" +
-                    "⚡ *𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*"
-            },
-            { quoted: mek }
-        );
+async function sendVideo(conn, mek, from, data) {
+    if (!data.download) throw new Error('No video');
+    await conn.sendMessage(from, {
+        video: await getFile(data.download),
+        mimetype: 'video/mp4',
+        caption: `🎵 ${data.title || 'TikTok'}\n👤 ${data.author || 'Unknown'}\n\n${FOOT}`,
+    }, { quoted: mek });
+}
 
-    } catch (error) {
-        console.error("TikTok Downloader Error:", error);
+add('tiktok', ['tt', 'ttdl'], 'TikTok video download', async (conn, mek, { from, q, reply }) => {
+    const link = findLink(getInput(mek, q));
+    if (!link) return reply('📌 Use: .tiktok <link>');
+    await sendVideo(conn, mek, from, await fetchTikTok(link));
+});
 
-        return reply(
-            "❌ *TikTok Download Failed!*\n\n" +
-            "Please try another public TikTok URL."
-        );
-    }
+add('tta', ['ttmp3', 'tiktokaudio'], 'TikTok audio download', async (conn, mek, { from, q, reply }) => {
+    const link = findLink(getInput(mek, q));
+    if (!link) return reply('📌 Use: .tta <link>');
+    const data = await fetchTikTok(link);
+    if (!data.audio) return reply('❌ Is video ka audio nahi mila.');
+    await conn.sendMessage(from, { audio: await getFile(data.audio), mimetype: 'audio/mpeg' }, { quoted: mek });
+});
+
+add('tiktoksearch', ['tts2', 'ttsearch'], 'TikTok video search', async (conn, mek, { from, q, reply }) => {
+    if (!q) return reply('📌 Use: .tiktoksearch funny cats');
+    await sendVideo(conn, mek, from, await fetchTikTok(q));
 });
