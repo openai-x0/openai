@@ -17,7 +17,7 @@ async function download(image) {
 }
 
 // API ko link chahiye, is liye photo temporary site par upload hoti hai
-async function upload(buffer) {
+async function hdViaHosts(buffer) {
     const file = new Blob([buffer], { type: 'image/jpeg' });
     const post = async (url, field) => {
         const form = new FormData();
@@ -25,21 +25,29 @@ async function upload(buffer) {
         return (await axios.post(url, form, { timeout: 60000 })).data;
     };
     const hosts = [
-        async () => (await post('https://uguu.se/upload', 'files[]'))?.files?.[0]?.url,
-        async () => (await post('https://tmpfiles.org/api/v1/upload', 'file'))?.data?.url
-            ?.replace(/tmpfiles\.org\//, 'tmpfiles.org/dl/').replace(/^http:/, 'https:'),
+        ['uguu', async () => (await post('https://uguu.se/upload', 'files[]'))?.files?.[0]?.url],
+        ['tmpfiles', async () => (await post('https://tmpfiles.org/api/v1/upload', 'file'))?.data?.url
+            ?.replace(/tmpfiles\.org\//, 'tmpfiles.org/dl/').replace(/^http:/, 'https:')],
+        ['catbox', async () => {
+            const form = new FormData();
+            form.append('reqtype', 'fileupload');
+            form.append('time', '1h');
+            form.append('fileToUpload', file, 'photo.jpg');
+            return String((await axios.post('https://litterbox.catbox.moe/resources/internals/api.php', form, { timeout: 60000 })).data).trim();
+        }],
     ];
-    let last = 'Upload failed';
-    for (const host of hosts) {
+    const errors = [];
+    for (const [name, host] of hosts) {
         try {
             const link = await host();
-            if (link) return link;
+            if (!link?.startsWith('https://')) throw new Error('no link');
+            return await enhance(link);
         } catch (err) {
-            last = err.message;
-            console.warn('[REMINI] upload:', err.message);
+            errors.push(`${name}: ${err.response?.status || err.message}`);
+            console.warn('[REMINI]', name, err.message);
         }
     }
-    throw new Error(last);
+    throw new Error(errors.join(', '));
 }
 
 async function enhance(link) {
@@ -91,19 +99,18 @@ cmd({
     try {
         const photo = await download(image);
         let result;
+        let note = '';
         try {
-            step = 'upload';
-            const link = await upload(photo);
             step = 'HD API';
-            result = await enhance(link);
+            result = await hdViaHosts(photo);
         } catch (err) {
-            console.warn('[REMINI]', step, err.message);
             step = 'backup';
+            note = `\n⚠️ Backup mode (${err.message})`;
             result = await localEnhance(photo);
         }
         await conn.sendMessage(from, {
             image: result,
-            caption: `*✅ Photo Enhanced to HD Quality!*\n${FOOT}`,
+            caption: `*✅ Photo Enhanced to HD Quality!*${note}\n${FOOT}`,
         }, { quoted: mek });
     } catch (err) {
         console.error('[REMINI]', err.message);
