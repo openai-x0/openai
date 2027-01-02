@@ -108,9 +108,20 @@ cmd({
             note = `\n⚠️ Backup mode (${err.message})`;
             result = await localEnhance(photo);
         }
+        // Size dikhane ke liye (pehle aur baad)
+        let size = '';
+        try {
+            const { default: sharp } = await import('sharp');
+            const [x, y] = await Promise.all([sharp(photo).metadata(), sharp(result).metadata()]);
+            size = `\n📐 ${x.width}x${x.height} ➜ ${y.width}x${y.height}`;
+        } catch {}
+
+        // Document bhejne se WhatsApp photo compress nahi karta
         await conn.sendMessage(from, {
-            image: result,
-            caption: `*✅ Photo Enhanced to HD Quality!*${note}\n${FOOT}`,
+            document: result,
+            mimetype: 'image/jpeg',
+            fileName: 'SAHIL-MD-HD.jpg',
+            caption: `*✅ Photo Enhanced to HD Quality!*${size}${note}\n${FOOT}`,
         }, { quoted: mek });
     } catch (err) {
         console.error('[REMINI]', err.message);
