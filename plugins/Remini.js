@@ -1,12 +1,9 @@
 import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { cmd } from '../command.js';
-import config from '../config.js';
 
 const __filename = fileURLToPath(import.meta.url);
-const API = 'https://techhk.aoscdn.com/api/tasks/visual/scale';
-// Apni PicWish key neeche quotes ke andar paste karein
-const PICWISH_KEY = 'wxm47bdsyn65l05cm';
+const BASE = 'https://sczhou-codeformer.hf.space'; // free Hugging Face demo
 const FOOT = '> *© ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*';
 
 async function download(image) {
@@ -17,28 +14,38 @@ async function download(image) {
     return Buffer.concat(chunks);
 }
 
-// PicWish: task banao, phir result aane tak check karo
-async function enhance(buffer, key) {
-    const headers = { 'X-API-KEY': key };
+// CodeFormer: Gradio HTTP API, koi extra package ya key nahi
+async function enhance(buffer) {
+    const token = process.env.HF_TOKEN;
+    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+    const { data: cfg } = await axios.get(`${BASE}/config`, { headers, timeout: 60000 });
+    const root = BASE + (cfg.api_prefix || '');
+
+    const { data: info } = await axios.get(`${root}/info`, { headers, timeout: 60000 });
+    const name = Object.keys(info.named_endpoints || {})[0]?.replace(/^\//, '');
+    if (!name) throw new Error('API endpoint nahi mila');
+
     const form = new FormData();
-    form.append('sync', '0');
-    form.append('image_file', new Blob([buffer], { type: 'image/jpeg' }), 'photo.jpg');
+    form.append('files', new Blob([buffer], { type: 'image/jpeg' }), 'photo.jpg');
+    const { data: files } = await axios.post(`${root}/upload`, form, { headers, timeout: 60000 });
+    const file = { path: files[0], meta: { _type: 'gradio.FileData' } };
 
-    const { data: created } = await axios.post(API, form, { headers, timeout: 60000 });
-    const id = created?.data?.task_id;
-    if (!id) throw new Error(created?.message || 'Task nahi bana');
+    // image, face_align, background_enhance, face_upsample, upscale, fidelity
+    const { data: job } = await axios.post(`${root}/call/${name}`,
+        { data: [file, true, true, true, 2, 0.6] }, { headers, timeout: 60000 });
+    const { data: stream } = await axios.get(`${root}/call/${name}/${job.event_id}`,
+        { headers, responseType: 'text', timeout: 180000 });
 
-    for (let i = 0; i < 60; i++) {
-        await new Promise((r) => setTimeout(r, 1000));
-        const { data } = await axios.get(`${API}/${id}`, { headers, timeout: 20000 });
-        const task = data?.data;
-        if (task?.state === 1 && task.image) {
-            const img = await axios.get(task.image, { responseType: 'arraybuffer', timeout: 90000 });
-            return Buffer.from(img.data);
-        }
-        if (task?.state < 0) throw new Error(task.state_detail || `Task fail (${task.state})`);
+    const done = String(stream).match(/event: complete\s*\ndata: (.*)/);
+    if (!done) {
+        const err = String(stream).match(/event: error\s*\ndata: (.*)/)?.[1];
+        throw new Error(err && err !== 'null' ? err : 'CodeFormer busy hai ya limit aa gayi');
     }
-    throw new Error('Timeout');
+    const out = [JSON.parse(done[1])[0]].flat()[0];
+    const url = out?.url || (out?.path && `${root}/file=${out.path}`);
+    if (!url) throw new Error('Result nahi mila');
+    const img = await axios.get(url, { headers, responseType: 'arraybuffer', timeout: 90000 });
+    return Buffer.from(img.data);
 }
 
 cmd({
@@ -59,17 +66,21 @@ cmd({
         return reply(`📸 *Please reply to an image!*\n\n> *Usage:* Reply to an image with .remini\n\n${FOOT}`);
     }
 
-    const key = PICWISH_KEY.startsWith('YAHAN') ? config?.PICWISH_API_KEY : PICWISH_KEY;
-    if (!key) return reply(`❌ PicWish key abhi code mein nahi dali.\n\n${FOOT}`);
-
     try {
-        const result = await enhance(await download(image), key);
+        const result = await enhance(await download(image));
+        // WhatsApp HD jaisa: high quality JPEG, lambi side max 4096px
+        const { default: sharp } = await import('sharp');
+        const hd = await sharp(result)
+            .resize({ width: 4096, height: 4096, fit: 'inside', withoutEnlargement: true })
+            .jpeg({ quality: 95 })
+            .toBuffer();
+
         await conn.sendMessage(from, {
-            image: result,
+            image: hd,
             caption: `*✅ Photo Enhanced to HD Quality!*\n${FOOT}`,
         }, { quoted: mek });
     } catch (err) {
-        const why = err.response?.data?.message || err.message;
+        const why = err.message || String(err.title || err);
         console.error('[REMINI]', why);
         reply(`❌ *Photo enhance nahi ho saki.*\nError: ${why}\n\n${FOOT}`);
     }
