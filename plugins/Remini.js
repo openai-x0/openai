@@ -58,14 +58,18 @@ cmd({
         return reply(`📸 *Please reply to an image!*\n\n> *Usage:* Reply to an image with .remini\n\n${FOOT}`);
     }
 
+    let step = 'download';
     try {
-        const link = await upload(await download(image));
+        const photo = await download(image);
+        step = 'upload';
+        const link = await upload(photo);
+        step = 'HD API';
         await conn.sendMessage(from, {
             image: await enhance(link),
             caption: `*✅ Photo Enhanced to HD Quality!*\n${FOOT}`,
         }, { quoted: mek });
     } catch (err) {
         console.error('[REMINI]', err.message);
-        reply(`❌ *Photo enhance nahi ho saki.* Thodi der baad try karein.\n\n${FOOT}`);
+        reply(`❌ *Photo enhance nahi ho saki.*\nStep: ${step}\nError: ${err.message}\n\n${FOOT}`);
     }
 });
