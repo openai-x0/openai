@@ -3,7 +3,7 @@ import axios from 'axios';
 import FormData from 'form-data';
 import { cmd } from '../command.js';
 
-const WITHOUTBG_API_KEY = 'sk-85639e69edec137c4bc07700e0be33dc3b7ce822eebabf88becd78e5bd4583d3';
+const WITHOUTBG_API_KEY = 'sk-c1640a2d1ae304d85901e0ad1f5c7993685a307d69b4b7245362b273d7f43641';
 
 const API_URL =
   'https://api.withoutbg.com/v1.0/image-without-background';
