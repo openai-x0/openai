@@ -25,38 +25,82 @@ const SONGS = [
 const VOLUME = 0.12;
 const sessions = new WeakMap();
 
+let ffmpegPromise;
+
 // ==================================
-// FFmpeg EXECUTION
+// AUTOMATIC FFMPEG DOWNLOAD
 // ==================================
 
-async function runFFmpeg(args) {
-    const paths = [
-        'ffmpeg',
-        '/usr/bin/ffmpeg',
-        '/usr/local/bin/ffmpeg'
-    ];
+async function getFFmpeg() {
+    if (ffmpegPromise) return ffmpegPromise;
 
-    let lastError;
-
-    for (const executable of paths) {
-        try {
-            return await run(executable, args, {
-                timeout: 120000,
-                maxBuffer: 10 * 1024 * 1024
-            });
-        } catch (error) {
-            lastError = error;
-
-            if (error.code !== 'ENOENT') {
-                throw error;
-            }
+    ffmpegPromise = (async () => {
+        if (process.platform !== 'linux') {
+            throw new Error('Heroku Linux server required.');
         }
-    }
 
-    throw new Error(
-        'FFmpeg server par available nahi hai. ' +
-        'Executable nahi mila: ' + (lastError?.message || 'Unknown error')
-    );
+        const arch = {
+            x64: 'amd64',
+            arm64: 'arm64'
+        }[process.arch];
+
+        if (!arch) {
+            throw new Error(`Unsupported architecture: ${process.arch}`);
+        }
+
+        const folder = path.join(os.tmpdir(), 'sahil-bgm-ffmpeg');
+        const binary = path.join(folder, 'ffmpeg');
+
+        await fs.mkdir(folder, { recursive: true });
+
+        try {
+            await fs.access(binary);
+            await fs.chmod(binary, 0o755);
+            await run(binary, ['-version'], { timeout: 15000 });
+            return binary;
+        } catch {
+            await fs.rm(binary, { force: true });
+        }
+
+        const url =
+            `https://github.com/binmgr/ffmpeg/releases/latest/download/ffmpeg-linux-${arch}`;
+
+        console.log('[BGM] Downloading FFmpeg...');
+
+        const response = await fetch(url, {
+            redirect: 'follow',
+            signal: AbortSignal.timeout(180000)
+        });
+
+        if (!response.ok) {
+            throw new Error(`FFmpeg download failed: HTTP ${response.status}`);
+        }
+
+        const buffer = Buffer.from(await response.arrayBuffer());
+
+        // Verify Linux executable format
+        if (
+            buffer.length < 1000000 ||
+            buffer[0] !== 0x7f ||
+            buffer.toString('ascii', 1, 4) !== 'ELF'
+        ) {
+            throw new Error('Downloaded FFmpeg binary invalid hai.');
+        }
+
+        await fs.writeFile(binary, buffer, { mode: 0o755 });
+        await fs.chmod(binary, 0o755);
+
+        await run(binary, ['-version'], { timeout: 20000 });
+
+        console.log('[BGM] FFmpeg ready.');
+
+        return binary;
+    })().catch(error => {
+        ffmpegPromise = null;
+        throw error;
+    });
+
+    return ffmpegPromise;
 }
 
 // ==================================
@@ -131,8 +175,12 @@ async function downloadSong(url, output) {
 
     const start = buffer.subarray(0, 100).toString().toLowerCase();
 
-    if (start.includes('<html') || start.includes('<!doctype')) {
-        throw new Error('Song URL direct MP3 file nahi de raha.');
+    if (
+        start.includes('<html') ||
+        start.includes('<!doctype') ||
+        start.includes('{')
+    ) {
+        throw new Error('URL direct MP3 file nahi de raha.');
     }
 
     await fs.writeFile(output, buffer);
@@ -163,7 +211,9 @@ function getAudio(message) {
 // ==================================
 
 async function mixAudio(voice, music, output) {
-    await runFFmpeg([
+    const ffmpeg = await getFFmpeg();
+
+    await run(ffmpeg, [
         '-y',
         '-i', voice,
         '-stream_loop', '-1',
@@ -177,7 +227,10 @@ async function mixAudio(voice, music, output) {
         '-b:a', '64k',
         '-f', 'ogg',
         output
-    ]);
+    ], {
+        timeout: 120000,
+        maxBuffer: 10 * 1024 * 1024
+    });
 }
 
 // ==================================
@@ -204,11 +257,9 @@ function startListener(conn, s) {
                 : msg.key.participant || chat;
 
             const songIndex = s.picks.get(`${chat}|${who}`);
-
             if (songIndex === undefined) continue;
 
             const song = SONGS[songIndex];
-
             if (!song) continue;
 
             s.processing.add(id);
@@ -225,7 +276,6 @@ function startListener(conn, s) {
                 const outputFile = path.join(tempDir, 'output.ogg');
 
                 const voiceBuffer = await downloadVoice(audio);
-
                 await fs.writeFile(voiceFile, voiceBuffer);
 
                 await downloadSong(song.url, musicFile);
@@ -302,7 +352,7 @@ async (conn, mek, m, { from, args, reply }) => {
             s.picks.delete(key);
 
             return reply(
-                '✅ Background music band kar di gayi hai.\n\n' +
+                '✅ BGM band kar di gayi hai.\n\n' +
                 '> *© ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*'
             );
         }
@@ -327,9 +377,7 @@ async (conn, mek, m, { from, args, reply }) => {
             index < 0 ||
             index >= SONGS.length
         ) {
-            return reply(
-                '❌ Invalid song number. .bgm se list dekhein.'
-            );
+            return reply('❌ Invalid song number. .bgm se list dekhein.');
         }
 
         s.picks.set(key, index);
@@ -337,7 +385,7 @@ async (conn, mek, m, { from, args, reply }) => {
         return reply(
             `✅ *BGM SELECTED*\n\n` +
             `🎵 ${SONGS[index].name}\n\n` +
-            'Ab voice note bhejein. Music automatically mix ho jayegi.\n\n' +
+            'Ab voice note bhejein. Music automatically mix hogi.\n\n' +
             '> *© ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*'
         );
 
