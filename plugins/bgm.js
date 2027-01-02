@@ -26,6 +26,40 @@ const VOLUME = 0.12;
 const sessions = new WeakMap();
 
 // ==================================
+// FFmpeg EXECUTION
+// ==================================
+
+async function runFFmpeg(args) {
+    const paths = [
+        'ffmpeg',
+        '/usr/bin/ffmpeg',
+        '/usr/local/bin/ffmpeg'
+    ];
+
+    let lastError;
+
+    for (const executable of paths) {
+        try {
+            return await run(executable, args, {
+                timeout: 120000,
+                maxBuffer: 10 * 1024 * 1024
+            });
+        } catch (error) {
+            lastError = error;
+
+            if (error.code !== 'ENOENT') {
+                throw error;
+            }
+        }
+    }
+
+    throw new Error(
+        'FFmpeg server par available nahi hai. ' +
+        'Executable nahi mila: ' + (lastError?.message || 'Unknown error')
+    );
+}
+
+// ==================================
 // SESSION
 // ==================================
 
@@ -79,17 +113,26 @@ async function downloadVoice(audio) {
 async function downloadSong(url, output) {
     const response = await fetch(url, {
         redirect: 'follow',
+        headers: {
+            'User-Agent': 'Mozilla/5.0'
+        },
         signal: AbortSignal.timeout(60000)
     });
 
     if (!response.ok) {
-        throw new Error(`Song URL Error: ${response.status}`);
+        throw new Error(`Song URL Error: HTTP ${response.status}`);
     }
 
     const buffer = Buffer.from(await response.arrayBuffer());
 
     if (!buffer.length) {
         throw new Error('Song file empty hai.');
+    }
+
+    const start = buffer.subarray(0, 100).toString().toLowerCase();
+
+    if (start.includes('<html') || start.includes('<!doctype')) {
+        throw new Error('Song URL direct MP3 file nahi de raha.');
     }
 
     await fs.writeFile(output, buffer);
@@ -120,20 +163,13 @@ function getAudio(message) {
 // ==================================
 
 async function mixAudio(voice, music, output) {
-    const ffmpegModule = await import('ffmpeg-static');
-    const ffmpeg = ffmpegModule.default;
-
-    if (!ffmpeg) {
-        throw new Error('FFmpeg path nahi mila.');
-    }
-
-    await run(ffmpeg, [
+    await runFFmpeg([
         '-y',
         '-i', voice,
         '-stream_loop', '-1',
         '-i', music,
         '-filter_complex',
-        `[1:a]volume=${VOLUME}[bg];[0:a][bg]amix=inputs=2:duration=first:normalize=0[out]`,
+        `[1:a]volume=${VOLUME}[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[out]`,
         '-map', '[out]',
         '-ac', '1',
         '-ar', '48000',
@@ -141,10 +177,7 @@ async function mixAudio(voice, music, output) {
         '-b:a', '64k',
         '-f', 'ogg',
         output
-    ], {
-        timeout: 120000,
-        maxBuffer: 10 * 1024 * 1024
-    });
+    ]);
 }
 
 // ==================================
@@ -218,9 +251,13 @@ function startListener(conn, s) {
             } catch (error) {
                 console.error('[SAHIL BGM ERROR]', error);
 
-                await conn.sendMessage(chat, {
-                    text: `❌ BGM Error: ${error.message}`
-                }, { quoted: msg }).catch(() => {});
+                await conn.sendMessage(
+                    chat,
+                    {
+                        text: `❌ BGM Error: ${error.message}`
+                    },
+                    { quoted: msg }
+                ).catch(() => {});
 
             } finally {
                 s.processing.delete(id);
@@ -259,7 +296,6 @@ async (conn, mek, m, { from, args, reply }) => {
             : mek.key.participant || from;
 
         const key = `${from}|${who}`;
-
         const arg = (args[0] || '').toLowerCase();
 
         if (arg === 'off') {
@@ -278,8 +314,8 @@ async (conn, mek, m, { from, args, reply }) => {
 
             return reply(
                 `🎵 *SAHIL-MD BGM LIST*\n\n${list}\n\n` +
-                `Select: .bgm 1\n` +
-                `Disable: .bgm off\n\n` +
+                'Select: .bgm 1\n' +
+                'Disable: .bgm off\n\n' +
                 '> *© ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*'
             );
         }
@@ -291,7 +327,9 @@ async (conn, mek, m, { from, args, reply }) => {
             index < 0 ||
             index >= SONGS.length
         ) {
-            return reply('❌ Invalid song number. .bgm se list dekhein.');
+            return reply(
+                '❌ Invalid song number. .bgm se list dekhein.'
+            );
         }
 
         s.picks.set(key, index);
@@ -299,8 +337,7 @@ async (conn, mek, m, { from, args, reply }) => {
         return reply(
             `✅ *BGM SELECTED*\n\n` +
             `🎵 ${SONGS[index].name}\n\n` +
-            `Ab voice note bhejein.\n` +
-            `Music automatically mix ho jayegi.\n\n` +
+            'Ab voice note bhejein. Music automatically mix ho jayegi.\n\n' +
             '> *© ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*'
         );
 
