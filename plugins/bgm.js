@@ -78,7 +78,6 @@ async function getFFmpeg() {
 
         const buffer = Buffer.from(await response.arrayBuffer());
 
-        // Verify Linux executable format
         if (
             buffer.length < 1000000 ||
             buffer[0] !== 0x7f ||
@@ -113,7 +112,9 @@ function getSession(conn) {
     if (!s) {
         s = {
             picks: new Map(),
-            processing: new Set()
+            processing: new Set(),
+            processed: new Set(),
+            outputIds: new Set()
         };
 
         sessions.set(conn, s);
@@ -245,24 +246,52 @@ function startListener(conn, s) {
             const chat = msg.key?.remoteJid;
             const id = msg.key?.id;
 
-            if (!chat || !id || s.processing.has(id)) continue;
+            if (!chat || !id) continue;
+
+            const messageKey = `${chat}|${id}`;
+
+            // Already processed message
+            if (s.processed.has(messageKey)) continue;
+
+            // Ignore bot-generated output messages
+            if (s.outputIds.has(messageKey)) continue;
 
             const audio = getAudio(msg.message);
 
             if (!audio?.ptt) continue;
             if (Number(audio.seconds || 0) > 180) continue;
 
+            // Ignore quoted voice replies sent by this bot
+            if (
+                msg.key.fromMe &&
+                audio.contextInfo?.stanzaId
+            ) {
+                continue;
+            }
+
             const who = msg.key.fromMe
                 ? 'me'
                 : msg.key.participant || chat;
 
             const songIndex = s.picks.get(`${chat}|${who}`);
+
             if (songIndex === undefined) continue;
 
             const song = SONGS[songIndex];
+
             if (!song) continue;
 
-            s.processing.add(id);
+            // Mark before processing to prevent duplicate events
+            s.processed.add(messageKey);
+
+            if (s.processed.size > 500) {
+                const oldest = s.processed.values().next().value;
+                s.processed.delete(oldest);
+            }
+
+            if (s.processing.has(messageKey)) continue;
+
+            s.processing.add(messageKey);
 
             let tempDir;
 
@@ -275,11 +304,15 @@ function startListener(conn, s) {
                 const musicFile = path.join(tempDir, 'music.mp3');
                 const outputFile = path.join(tempDir, 'output.ogg');
 
+                // Download original voice
                 const voiceBuffer = await downloadVoice(audio);
+
                 await fs.writeFile(voiceFile, voiceBuffer);
 
+                // Download background music
                 await downloadSong(song.url, musicFile);
 
+                // Mix voice and music
                 await mixAudio(
                     voiceFile,
                     musicFile,
@@ -288,7 +321,8 @@ function startListener(conn, s) {
 
                 const output = await fs.readFile(outputFile);
 
-                await conn.sendMessage(
+                // Send only one mixed voice note
+                const sent = await conn.sendMessage(
                     chat,
                     {
                         audio: output,
@@ -297,6 +331,18 @@ function startListener(conn, s) {
                     },
                     { quoted: msg }
                 );
+
+                // Remember bot-generated message ID
+                if (sent?.key?.id) {
+                    const sentKey = `${chat}|${sent.key.id}`;
+
+                    s.outputIds.add(sentKey);
+
+                    if (s.outputIds.size > 500) {
+                        const oldest = s.outputIds.values().next().value;
+                        s.outputIds.delete(oldest);
+                    }
+                }
 
             } catch (error) {
                 console.error('[SAHIL BGM ERROR]', error);
@@ -310,7 +356,7 @@ function startListener(conn, s) {
                 ).catch(() => {});
 
             } finally {
-                s.processing.delete(id);
+                s.processing.delete(messageKey);
 
                 if (tempDir) {
                     await fs.rm(tempDir, {
@@ -353,7 +399,7 @@ async (conn, mek, m, { from, args, reply }) => {
 
             return reply(
                 '✅ BGM band kar di gayi hai.\n\n' +
-                '> *© ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*'
+                '> *© ᴘᴏᴡᴇ𝐫𝐞𝐝 𝐛𝐲 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*'
             );
         }
 
@@ -366,7 +412,7 @@ async (conn, mek, m, { from, args, reply }) => {
                 `🎵 *SAHIL-MD BGM LIST*\n\n${list}\n\n` +
                 'Select: .bgm 1\n' +
                 'Disable: .bgm off\n\n' +
-                '> *© ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*'
+                '> *© ᴘᴏᴡᴇʀ𝐞𝐝 𝐛𝐲 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*'
             );
         }
 
@@ -386,7 +432,7 @@ async (conn, mek, m, { from, args, reply }) => {
             `✅ *BGM SELECTED*\n\n` +
             `🎵 ${SONGS[index].name}\n\n` +
             'Ab voice note bhejein. Music automatically mix hogi.\n\n' +
-            '> *© ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*'
+            '> *© ᴘᴏᴡᴇʀ𝐞𝐝 𝐛𝐲 𝐒𝐀𝐇𝐈𝐋-𝐌𝐃💀🚩*'
         );
 
     } catch (error) {
