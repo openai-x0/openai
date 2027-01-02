@@ -16,15 +16,30 @@ async function download(image) {
     return Buffer.concat(chunks);
 }
 
-// API ko link chahiye, is liye photo 1 ghante ke liye upload hoti hai
+// API ko link chahiye, is liye photo temporary site par upload hoti hai
 async function upload(buffer) {
-    const form = new FormData();
-    form.append('reqtype', 'fileupload');
-    form.append('time', '1h');
-    form.append('fileToUpload', new Blob([buffer], { type: 'image/jpeg' }), 'photo.jpg');
-    const { data } = await axios.post('https://litterbox.catbox.moe/resources/internals/api.php', form, { timeout: 60000 });
-    if (!String(data).startsWith('https://')) throw new Error('Upload failed');
-    return String(data).trim();
+    const file = new Blob([buffer], { type: 'image/jpeg' });
+    const post = async (url, field) => {
+        const form = new FormData();
+        form.append(field, file, 'photo.jpg');
+        return (await axios.post(url, form, { timeout: 60000 })).data;
+    };
+    const hosts = [
+        async () => (await post('https://uguu.se/upload', 'files[]'))?.files?.[0]?.url,
+        async () => (await post('https://tmpfiles.org/api/v1/upload', 'file'))?.data?.url
+            ?.replace(/tmpfiles\.org\//, 'tmpfiles.org/dl/').replace(/^http:/, 'https:'),
+    ];
+    let last = 'Upload failed';
+    for (const host of hosts) {
+        try {
+            const link = await host();
+            if (link) return link;
+        } catch (err) {
+            last = err.message;
+            console.warn('[REMINI] upload:', err.message);
+        }
+    }
+    throw new Error(last);
 }
 
 async function enhance(link) {
