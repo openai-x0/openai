@@ -85,3 +85,4 @@ cmd({
         reply(`❌ *Photo enhance nahi ho saki.*\nError: ${why}\n\n${FOOT}`);
     }
 });
+b
