@@ -53,6 +53,20 @@ async function enhance(link) {
     return Buffer.from(img.data);
 }
 
+// Backup: API band ho to photo bot par hi saaf hoti hai (AI nahi)
+async function localEnhance(buffer) {
+    const { default: sharp } = await import('sharp');
+    const { width } = await sharp(buffer).metadata();
+    return sharp(buffer)
+        .rotate()
+        .resize({ width: Math.min(width * 2, 3000), kernel: 'lanczos3' })
+        .median(3)
+        .sharpen({ sigma: 1.2 })
+        .modulate({ saturation: 1.08 })
+        .jpeg({ quality: 95 })
+        .toBuffer();
+}
+
 cmd({
     pattern: 'remini',
     alias: ['hd', 'enhance'],
@@ -76,11 +90,19 @@ cmd({
     let step = 'download';
     try {
         const photo = await download(image);
-        step = 'upload';
-        const link = await upload(photo);
-        step = 'HD API';
+        let result;
+        try {
+            step = 'upload';
+            const link = await upload(photo);
+            step = 'HD API';
+            result = await enhance(link);
+        } catch (err) {
+            console.warn('[REMINI]', step, err.message);
+            step = 'backup';
+            result = await localEnhance(photo);
+        }
         await conn.sendMessage(from, {
-            image: await enhance(link),
+            image: result,
             caption: `*✅ Photo Enhanced to HD Quality!*\n${FOOT}`,
         }, { quoted: mek });
     } catch (err) {
